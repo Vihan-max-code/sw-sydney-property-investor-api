@@ -47,7 +47,33 @@ app.get("/api/suburb/:key", function(req, res) {
     var entries = Object.entries(suburbStore);
     for (var j = 0; j < entries.length; j++) { if (entries[j][0].indexOf(key) !== -1 || key.indexOf(entries[j][0]) !== -1) { data = entries[j][1]; break; } }
   }
-  if (!data) return res.status(404).json({ error: "No data", available: Object.keys(suburbStore) });
+  if (!data) {
+    // Return fallback data for unknown suburbs using Sydney-wide averages
+    var defaults = analyser.SYDNEY_DEFAULTS;
+    var prettyName = req.params.key.replace(/-/g, " ").replace(/\+/g, " ").trim()
+      .split(" ").map(function(w) { return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase(); }).join(" ");
+    var postcode = req.query.postcode || "";
+    data = {
+      name: prettyName,
+      postcode: postcode,
+      isGeneric: true,
+      source: "Sydney-wide averages (general estimate)",
+      house: {
+        medianPrice: defaults.medianHousePrice,
+        medianRent: defaults.medianHouseRent,
+        yield: defaults.grossYield,
+        annualGrowth: defaults.annualGrowth,
+        daysOnMarket: defaults.daysOnMarket
+      },
+      unit: {
+        medianPrice: defaults.medianUnitPrice,
+        medianRent: defaults.medianUnitRent,
+        yield: defaults.grossYield,
+        annualGrowth: defaults.annualGrowth,
+        daysOnMarket: defaults.daysOnMarket + 5
+      }
+    };
+  }
   data.rentByBed = generateRentByBed(data.house ? data.house.medianRent : 600, data.unit ? data.unit.medianRent : 500);
   data.estByBed = generatePriceByBed(data.house ? data.house.medianPrice : 900000);
   res.json(data);
@@ -88,6 +114,18 @@ app.post("/api/analyse", function(req, res) {
     var vals = Object.values(suburbStore);
     for (var i = 0; i < vals.length; i++) { if (vals[i].postcode === req.body.postcode) { suburbData = vals[i]; break; } }
   }
+  // For unknown suburbs, create a minimal suburbData with the name so the analyser can use it
+  var isKnownSuburb = !!suburbData;
+  if (!suburbData && key) {
+    var defaults = analyser.SYDNEY_DEFAULTS;
+    suburbData = {
+      name: key.split(" ").map(function(w) { return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase(); }).join(" "),
+      postcode: req.body.postcode || "",
+      isGeneric: true,
+      house: { medianPrice: defaults.medianHousePrice, medianRent: defaults.medianHouseRent, annualGrowth: defaults.annualGrowth, daysOnMarket: defaults.daysOnMarket },
+      unit: { medianPrice: defaults.medianUnitPrice, medianRent: defaults.medianUnitRent, annualGrowth: defaults.annualGrowth, daysOnMarket: defaults.daysOnMarket + 5 }
+    };
+  }
 
   var analysis = analyser.analyseProperty(price, beds, baths, landSize, propertyType, suburbData, priceLow, priceHigh);
 
@@ -118,7 +156,7 @@ app.post("/api/suburbs/import", function(req, res) {
 });
 
 app.listen(PORT, function() {
-  console.log("\n🏠 SW Sydney Property Investor API v4");
+  console.log("\n🏠 Property Investor API v5 (all suburbs)");
   console.log("   http://localhost:" + PORT);
   console.log("   " + Object.keys(suburbStore).length + " suburbs loaded");
   console.log("\n   GET  /api/suburb/:name");
